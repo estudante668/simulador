@@ -1,32 +1,97 @@
 const MAX_SAMPLES = 10;
 
+const BINARY_INPUTS = [
+  { key: "a", label: "in: a", color: "#f8fafc" },
+  { key: "b", label: "in: b", color: "#38bdf8" },
+];
+
+const SINGLE_OUTPUT = [{ key: "y", label: "out: y", color: "#22c55e" }];
+
 const CIRCUITS = {
+  not: {
+    label: "NOT",
+    name: "Porta NOT",
+    expr: "y = ~a",
+    rtlPath: "rtl/gates/not.v",
+    endpoint: "/api/gates/not",
+    type: "combinational",
+    hasClock: false,
+    inputs: [{ key: "a", label: "in: a", color: "#f8fafc" }],
+    outputs: SINGLE_OUTPUT,
+  },
   and: {
-    name: "Porta Lógica AND",
+    label: "AND",
+    name: "Porta AND",
+    expr: "y = a & b",
     rtlPath: "rtl/gates/and.v",
     endpoint: "/api/gates/and",
     type: "combinational",
     hasClock: false,
-    inputs: [
-      { key: "a", label: "in: a", color: "#f8fafc" },
-      { key: "b", label: "in: b", color: "#38bdf8" },
-    ],
-    outputs: [
-      { key: "y", label: "out: y", color: "#22c55e" },
-    ],
+    inputs: BINARY_INPUTS,
+    outputs: SINGLE_OUTPUT,
+  },
+  or: {
+    label: "OR",
+    name: "Porta OR",
+    expr: "y = a | b",
+    rtlPath: "rtl/gates/or.v",
+    endpoint: "/api/gates/or",
+    type: "combinational",
+    hasClock: false,
+    inputs: BINARY_INPUTS,
+    outputs: SINGLE_OUTPUT,
+  },
+  nand: {
+    label: "NAND",
+    name: "Porta NAND",
+    expr: "y = ~(a & b)",
+    rtlPath: "rtl/gates/nand.v",
+    endpoint: "/api/gates/nand",
+    type: "combinational",
+    hasClock: false,
+    inputs: BINARY_INPUTS,
+    outputs: SINGLE_OUTPUT,
+  },
+  nor: {
+    label: "NOR",
+    name: "Porta NOR",
+    expr: "y = ~(a | b)",
+    rtlPath: "rtl/gates/nor.v",
+    endpoint: "/api/gates/nor",
+    type: "combinational",
+    hasClock: false,
+    inputs: BINARY_INPUTS,
+    outputs: SINGLE_OUTPUT,
+  },
+  xor: {
+    label: "XOR",
+    name: "Porta XOR",
+    expr: "y = a ^ b",
+    rtlPath: "rtl/gates/xor.v",
+    endpoint: "/api/gates/xor",
+    type: "combinational",
+    hasClock: false,
+    inputs: BINARY_INPUTS,
+    outputs: SINGLE_OUTPUT,
+  },
+  xnor: {
+    label: "XNOR",
+    name: "Porta XNOR",
+    expr: "y = ~(a ^ b)",
+    rtlPath: "rtl/gates/xnor.v",
+    endpoint: "/api/gates/xnor",
+    type: "combinational",
+    hasClock: false,
+    inputs: BINARY_INPUTS,
+    outputs: SINGLE_OUTPUT,
   },
 };
 
 let activeKey = "and";
 let stepCount = 1;
-
-// Entradas preparadas nos botões (aguardando o clique em "Simular Passo")
-let stagedInputs = { a: 0, b: 0 };
-
-// Último estado efetivamente simulado no Verilog
-let lastInputs = { a: 0, b: 0 };
-let lastOutputs = { y: 0 };
-
+let stagedInputs = {};
+let lastInputs = {};
+let lastOutputs = {};
 let history = [];
 let isBusy = false;
 
@@ -37,6 +102,13 @@ function getCircuit() {
 function inputsChanged() {
   const circuit = getCircuit();
   return circuit.inputs.some((s) => stagedInputs[s.key] !== lastInputs[s.key]);
+}
+
+async function selectCircuit(key) {
+  if (isBusy || key === activeKey) return;
+  activeKey = key;
+  renderTabs();
+  await resetSim();
 }
 
 async function simulateVerilog(payload) {
@@ -51,7 +123,6 @@ async function simulateVerilog(payload) {
   return data.outputs;
 }
 
-// 1. Apenas prepara os bits de entrada (não roda Verilog nem avança o gráfico)
 function toggleInput(pin) {
   if (isBusy) return;
   stagedInputs = {
@@ -61,7 +132,6 @@ function toggleInput(pin) {
   renderControls();
 }
 
-// 2. Dispara a leitura das entradas, executa no Verilog e avança 1 passo no gráfico
 async function stepSimulation() {
   if (isBusy) return;
   isBusy = true;
@@ -132,15 +202,35 @@ function showError(msg) {
   outEl.classList.add("error");
 }
 
+function renderTabs() {
+  const nav = document.getElementById("gate-tabs");
+  nav.innerHTML = Object.entries(CIRCUITS)
+    .map(
+      ([key, c]) =>
+        `<button class="gate-tab ${key === activeKey ? "active" : ""}" onclick="selectCircuit('${key}')">${c.label}</button>`
+    )
+    .join("");
+}
+
 function renderControls() {
   const circuit = getCircuit();
 
-  // Selo e texto do botão de disparo (pronto para alternar quando houver clock)
+  document.getElementById("circuit-subtitle").innerHTML =
+    `${circuit.name} (<code>${circuit.rtlPath}</code> &mdash; <code>${circuit.expr}</code>) executada em <code>iverilog/vvp</code> + <code>FastAPI</code>`;
+
   const badge = document.getElementById("type-badge");
   badge.textContent = circuit.hasClock
     ? "Sequencial (com clock)"
     : "Combinacional (sem clock)";
   badge.className = `type-badge ${circuit.type}`;
+
+  const inputBox = document.getElementById("input-buttons");
+  inputBox.innerHTML = circuit.inputs
+    .map((sig) => {
+      const val = stagedInputs[sig.key] ?? 0;
+      return `<button class="ctrl toggle-btn ${val === 1 ? "high" : ""}" onclick="toggleInput('${sig.key}')">${sig.key} = ${val}</button>`;
+    })
+    .join("");
 
   const stepBtn = document.getElementById("btn-step");
   stepBtn.innerHTML = circuit.hasClock
@@ -154,16 +244,6 @@ function renderControls() {
     : "Passo:";
   document.getElementById("step-num").textContent = stepLabel;
 
-  // Botões mostram os bits preparados (stagedInputs)
-  circuit.inputs.forEach((sig) => {
-    const btn = document.getElementById(`btn-${sig.key}`);
-    if (!btn) return;
-    const val = stagedInputs[sig.key];
-    btn.textContent = `${sig.key} = ${val}`;
-    btn.classList.toggle("high", val === 1);
-  });
-
-  // Caixa de resultado mostra o último passo simulado no Verilog
   const simInText = circuit.inputs.map((s) => `${s.key}=${lastInputs[s.key]}`).join(", ");
   const simOutText = circuit.outputs.map((s) => `${s.key}=${lastOutputs[s.key]}`).join(", ");
   const anyHigh = circuit.outputs.some((s) => lastOutputs[s.key] === 1);
@@ -173,7 +253,6 @@ function renderControls() {
   outEl.classList.remove("error");
   outEl.classList.toggle("high", anyHigh);
 
-  // Barra de status indica se as entradas foram alteradas antes do próximo clique
   const stagedText = circuit.inputs.map((s) => `${s.key}=${stagedInputs[s.key]}`).join(", ");
   const pending = inputsChanged();
   const statusEl = document.getElementById("status-bar");
@@ -182,7 +261,7 @@ function renderControls() {
   const nextLabel = circuit.hasClock ? `t=${stepCount + 1}` : `V${stepCount + 1}`;
   if (pending) {
     statusEl.innerHTML =
-      `<strong>Entradas alteradas (${stagedText}):</strong> clique em <strong>Simular Passo</strong> para ler no Verilog e registrar <code>${nextLabel}</code>.`;
+      `<strong>Entradas alteradas (${stagedText}):</strong> clique em <strong>Simular Passo</strong> para ler no Verilog e registar <code>${nextLabel}</code>.`;
   } else {
     statusEl.innerHTML =
       `<strong>Entradas mantidas (${stagedText}):</strong> clicar em <strong>Simular Passo</strong> repetirá os mesmos níveis no gráfico em <code>${nextLabel}</code>.`;
@@ -223,13 +302,34 @@ function buildClockPath(count, yLow, yHigh, xStart, stepW) {
   return d;
 }
 
+function buildTrackGuides(yLow, yHigh, xStart, endX) {
+  return `
+    <line x1="${xStart}" y1="${yHigh}" x2="${endX}" y2="${yHigh}" stroke="#172033" stroke-width="1" />
+    <line x1="${xStart}" y1="${yLow}" x2="${endX}" y2="${yLow}" stroke="#172033" stroke-width="1" />
+    <text x="${xStart - 10}" y="${yHigh + 4}" fill="#64748b" font-size="10" font-family="monospace" text-anchor="end">1</text>
+    <text x="${xStart - 10}" y="${yLow + 4}" fill="#64748b" font-size="10" font-family="monospace" text-anchor="end">0</text>
+  `;
+}
+
+function buildBitLabels(values, yLow, yHigh, xStart, stepW, color) {
+  return values
+    .map((val, i) => {
+      const cx = xStart + i * stepW + stepW / 2;
+      const y = val === 1 ? yHigh + 16 : yLow - 6;
+      const fill = val === 1 ? color : "#64748b";
+      return `<text x="${cx}" y="${y}" fill="${fill}" font-size="11" font-family="monospace" font-weight="700" text-anchor="middle">${val}</text>`;
+    })
+    .join("");
+}
+
 function renderWaveforms() {
   const circuit = getCircuit();
   const svg = document.getElementById("wave-svg");
 
-  const xStart = 110;
-  const stepW = 66;
-  const rowH = 48;
+  const xStart = 125;
+  const stepW = 64;
+  const endX = xStart + MAX_SAMPLES * stepW;
+  const rowH = 54;
   const waveAmp = 26;
   const topPad = 38;
 
@@ -253,41 +353,48 @@ function renderWaveforms() {
   let rowIndex = 0;
 
   if (circuit.hasClock) {
-    const yHigh = topPad + rowIndex * rowH + 6;
+    const yHigh = topPad + rowIndex * rowH + 8;
     const yLow = yHigh + waveAmp;
     const clkPath = buildClockPath(history.length, yLow, yHigh, xStart, stepW);
+    tracks += buildTrackGuides(yLow, yHigh, xStart, endX);
     tracks += `
-      <text x="20" y="${yLow - 6}" fill="#f59e0b" font-size="13" font-family="monospace" font-weight="700">CLK</text>
+      <text x="18" y="${yHigh + waveAmp / 2 + 4}" fill="#f59e0b" font-size="13" font-family="monospace" font-weight="700">CLK</text>
       <path d="${clkPath}" fill="none" stroke="#f59e0b" stroke-width="2.5" />
     `;
     rowIndex += 1;
   }
 
   circuit.inputs.forEach((sig) => {
-    const yHigh = topPad + rowIndex * rowH + 6;
+    const yHigh = topPad + rowIndex * rowH + 8;
     const yLow = yHigh + waveAmp;
     const values = history.map((r) => r.inputs[sig.key]);
     const path = buildWavePath(values, yLow, yHigh, xStart, stepW);
+    const bitLabels = buildBitLabels(values, yLow, yHigh, xStart, stepW, sig.color);
 
+    tracks += buildTrackGuides(yLow, yHigh, xStart, endX);
     tracks += `
-      <text x="20" y="${yLow - 6}" fill="${sig.color}" font-size="13" font-family="monospace" font-weight="700">${sig.label}</text>
+      <text x="18" y="${yHigh + waveAmp / 2 + 4}" fill="${sig.color}" font-size="13" font-family="monospace" font-weight="700">${sig.label}</text>
       <path d="${path}" fill="none" stroke="${sig.color}" stroke-width="3" />
+      ${bitLabels}
     `;
     rowIndex += 1;
   });
 
-  const dividerY = topPad + rowIndex * rowH - 4;
-  tracks += `<line x1="16" y1="${dividerY}" x2="784" y2="${dividerY}" stroke="#334155" stroke-width="1" stroke-dasharray="3,4" />`;
+  const dividerY = topPad + rowIndex * rowH - 3;
+  tracks += `<line x1="16" y1="${dividerY}" x2="${endX}" y2="${dividerY}" stroke="#334155" stroke-width="1" stroke-dasharray="3,4" />`;
 
   circuit.outputs.forEach((sig) => {
-    const yHigh = topPad + rowIndex * rowH + 10;
+    const yHigh = topPad + rowIndex * rowH + 12;
     const yLow = yHigh + waveAmp;
     const values = history.map((r) => r.outputs[sig.key]);
     const path = buildWavePath(values, yLow, yHigh, xStart, stepW);
+    const bitLabels = buildBitLabels(values, yLow, yHigh, xStart, stepW, sig.color);
 
+    tracks += buildTrackGuides(yLow, yHigh, xStart, endX);
     tracks += `
-      <text x="20" y="${yLow - 6}" fill="${sig.color}" font-size="13" font-family="monospace" font-weight="700">${sig.label}</text>
+      <text x="18" y="${yHigh + waveAmp / 2 + 4}" fill="${sig.color}" font-size="13" font-family="monospace" font-weight="700">${sig.label}</text>
       <path d="${path}" fill="none" stroke="${sig.color}" stroke-width="3.5" />
+      ${bitLabels}
     `;
     rowIndex += 1;
   });
@@ -296,8 +403,10 @@ function renderWaveforms() {
 }
 
 function render() {
+  renderTabs();
   renderControls();
   renderWaveforms();
 }
 
+renderTabs();
 resetSim();

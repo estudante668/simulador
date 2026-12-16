@@ -1,15 +1,25 @@
 BUILD_DIR := build
+GATES := not and or nand nor xor xnor
+GATE_BINS := $(patsubst %,$(BUILD_DIR)/%.vvp,$(GATES))
 
 .PHONY: all build test run clean
 
 all: build
 
-build:
+build: $(GATE_BINS)
+
+$(BUILD_DIR)/%.vvp: rtl/gates/%.v tb/gates/%_tb.v
 	@mkdir -p $(BUILD_DIR)
-	iverilog -o $(BUILD_DIR)/and.vvp rtl/gates/and.v tb/gates/and_tb.v
+	iverilog -o $@ $^
 
 test: build
-	vvp $(BUILD_DIR)/and.vvp +a=1 +b=1
+	@echo "NOT  (~1)      = $$(vvp $(BUILD_DIR)/not.vvp  +a=1)"
+	@echo "AND  (1 & 1)   = $$(vvp $(BUILD_DIR)/and.vvp  +a=1 +b=1)"
+	@echo "OR   (0 | 1)   = $$(vvp $(BUILD_DIR)/or.vvp   +a=0 +b=1)"
+	@echo "NAND (~(1&1))  = $$(vvp $(BUILD_DIR)/nand.vvp +a=1 +b=1)"
+	@echo "NOR  (~(0|0))  = $$(vvp $(BUILD_DIR)/nor.vvp  +a=0 +b=0)"
+	@echo "XOR  (1 ^ 1)   = $$(vvp $(BUILD_DIR)/xor.vvp  +a=1 +b=1)"
+	@echo "XNOR (~(1^1))  = $$(vvp $(BUILD_DIR)/xnor.vvp +a=1 +b=1)"
 
 run: build
 	uvicorn backend.app.main:app --host 0.0.0.0 --port 7860 --reload

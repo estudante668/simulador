@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Simulador de Hardware - Sinais Digitais</title>
+  <title>Simulador de Hardware - Portas Combinacionais</title>
   <link rel="stylesheet" href="/css/style.css" />
 </head>
 <body>
@@ -11,18 +11,17 @@
     <header>
       <div>
         <h1>Simulador de Hardware</h1>
-        <p id="circuit-subtitle">
-          Porta Lógica AND (<code>rtl/gates/and.v</code>) executada em <code>iverilog/vvp</code> + <code>FastAPI</code>
-        </p>
+        <p id="circuit-subtitle"></p>
       </div>
       <span id="type-badge" class="type-badge combinational">Combinacional (sem clock)</span>
     </header>
 
+    <nav id="gate-tabs" class="gate-tabs" aria-label="Seleção de circuito"></nav>
+
     <section class="card">
       <div class="controls-bar">
         <div class="btn-group">
-          <button id="btn-a" class="ctrl toggle-btn" onclick="toggleInput('a')">a = 0</button>
-          <button id="btn-b" class="ctrl toggle-btn" onclick="toggleInput('b')">b = 0</button>
+          <div id="input-buttons" class="btn-group"></div>
           <button id="btn-step" class="ctrl step-btn" onclick="stepSimulation()">
             &#9654; Simular Passo
           </button>
@@ -34,7 +33,7 @@
         </div>
       </div>
 
-      <div id="output" class="output">V1 &mdash; Entradas: a=0, b=0 &rarr; Resposta: y=0</div>
+      <div id="output" class="output"></div>
       <div id="status-bar" class="status-bar"></div>
     </section>
 
