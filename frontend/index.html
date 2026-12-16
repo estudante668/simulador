@@ -1,0 +1,51 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Simulador de Hardware - Sinais Digitais</title>
+  <link rel="stylesheet" href="/css/style.css" />
+</head>
+<body>
+  <main class="container">
+    <header>
+      <div>
+        <h1>Simulador de Hardware</h1>
+        <p id="circuit-subtitle">
+          Porta Lógica AND (<code>rtl/gates/and.v</code>) executada em <code>iverilog/vvp</code> + <code>FastAPI</code>
+        </p>
+      </div>
+      <span id="type-badge" class="type-badge combinational">Combinacional (sem clock)</span>
+    </header>
+
+    <section class="card">
+      <div class="controls-bar">
+        <div class="btn-group">
+          <button id="btn-a" class="ctrl toggle-btn" onclick="toggleInput('a')">a = 0</button>
+          <button id="btn-b" class="ctrl toggle-btn" onclick="toggleInput('b')">b = 0</button>
+          <button id="btn-step" class="ctrl step-btn" onclick="stepSimulation()">
+            &#9654; Simular Passo
+          </button>
+          <button class="ctrl reset-btn" onclick="resetSim()">Limpar</button>
+        </div>
+        <div class="step-badge">
+          <span id="step-label">Passo:</span>
+          <strong id="step-num">V1</strong>
+        </div>
+      </div>
+
+      <div id="output" class="output">V1 &mdash; Entradas: a=0, b=0 &rarr; Resposta: y=0</div>
+      <div id="status-bar" class="status-bar"></div>
+    </section>
+
+    <section class="card">
+      <h2 class="section-title">Diagrama de Sinais (Bits de Entrada &rarr; Bits de Resposta)</h2>
+      <div class="waveform-wrap">
+        <svg id="wave-svg" class="waveform" viewBox="0 0 800 210"></svg>
+      </div>
+    </section>
+  </main>
+
+  <script src="/js/app.js"></script>
+</body>
+</html>

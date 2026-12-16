@@ -1,0 +1,13 @@
+# Hardware build artifacts
+build/*.vvp
+build/*.vcd
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# Vim
+*.swp
+*.swo
+*~
