@@ -22,13 +22,20 @@ Simulador web de circuitos digitais que executa módulos **Verilog reais** (`ive
 | `xor_gate` | `rtl/gates/xor.v` | `GET /api/gates/xor?a=&b=` | OU exclusivo (`a ^ b`) |
 | `xnor_gate` | `rtl/gates/xnor.v` | `GET /api/gates/xnor?a=&b=` | Equivalência lógica (`~(a ^ b)`) |
 
-Total: 7 portas combinacionais compiladas, testadas via terminal (`make test`) e integradas à interface web.
+### Módulo 02 — Roteamento de 1 bit (Combinacional)
+
+| Módulo | Arquivo RTL | Endpoint REST | Função |
+|---|---|---|---|
+| `mux_gate` | `rtl/routing/mux.v` | `GET /api/routing/mux?a=&b=&sel=` | Multiplexador 2:1 (`sel ? b : a`) |
+| `dmux_gate` | `rtl/routing/dmux.v` | `GET /api/routing/dmux?in=&sel=` | Demultiplexador 1:2 (`a = ~sel & in`, `b = sel & in`) |
+
+Total: 9 circuitos combinacionais (7 portas lógicas e 2 circuitos de roteamento) compilados, testados via terminal (`make test`) e integrados à interface web.
 
 ## Fundamentos e arquitetura aplicados
 
 - Separação entre código RTL sintetizável (`rtl/`) e bancadas de teste (`tb/`) com `$value$plusargs` e `$finish(0)`.
 - Lógica combinacional (sem clock) com modelo de bancada passo a passo: preparação dos bits de entrada e disparo explícito da simulação (`V1`, `V2`, ...).
-- Contrato de API desacoplado (`type`, `has_clock`, `inputs`, `outputs`), preparado para suportar circuitos síncronos com clock sem refatoração do motor de ondas.
+- Suporte a pinos seletores (`sel`) e múltiplas saídas simultâneas (`a`, `b` no `DMUX`) no mesmo contrato de API (`type`, `has_clock`, `inputs`, `outputs`), preparado para circuitos síncronos com clock.
 - Visualização de sinais digitais em SVG com trilhas separadas para entradas e respostas e marcação dos níveis lógicos `0` e `1`.
 - Empacotamento reproduzível com `Makefile` e `Dockerfile` na porta `7860` (compatível com Hugging Face Spaces).
 
@@ -41,12 +48,14 @@ Frontend (HTML/CSS/JS + SVG) ──HTTP/JSON──▶ Backend (FastAPI) ──su
 ```text
 simulador-de-hardware/
 ├── rtl/
-│   └── gates/          # not.v, and.v, or.v, nand.v, nor.v, xor.v, xnor.v
+│   ├── gates/          # not.v, and.v, or.v, nand.v, nor.v, xor.v, xnor.v
+│   └── routing/        # mux.v, dmux.v
 ├── tb/
-│   └── gates/          # *_tb.v correspondentes
+│   ├── gates/          # *_tb.v das portas lógicas
+│   └── routing/        # mux_tb.v, dmux_tb.v
 ├── backend/
 │   ├── app/
-│   │   ├── routes/     # gates.py (validação com Literal e Query)
+│   │   ├── routes/     # gates.py, routing.py
 │   │   ├── services/   # simulator.py (execução segura do vvp)
 │   │   └── main.py     # FastAPI + arquivos estáticos
 │   └── requirements.txt
@@ -72,9 +81,9 @@ python3 -m venv .venv
 source .venv/bin/activate
 pip install -r backend/requirements.txt
 
-# 2. Compilar e validar as 7 portas no terminal
-make build      # Compila rtl/gates/*.v + tb/gates/*_tb.v em build/*.vvp
-make test       # Executa os 7 binários via vvp
+# 2. Compilar e validar os 9 circuitos no terminal
+make build      # Compila rtl/gates e rtl/routing em build/*.vvp
+make test       # Executa os testbenches via vvp
 make run        # Compila e inicia o servidor em http://127.0.0.1:7860
 make clean      # Remove artefatos .vvp e .vcd de build/
 ```
@@ -93,7 +102,8 @@ docker run -p 7860:7860 simulador-de-hardware
 - [x] Estrutura padrão RTL/TB + API FastAPI + serviço seguro para `vvp`.
 - [x] Portas lógicas combinacionais elementares (`NOT`, `AND`, `OR`, `NAND`, `NOR`, `XOR`, `XNOR`).
 - [x] Interface web com simulação passo a passo e diagrama de sinais em SVG (`0` e `1`).
-- [ ] Circuitos combinacionais compostos (`MUX`, `DMUX` e barramentos de 16 bits).
+- [x] Roteamento combinacional de 1 bit (`MUX` 2:1 e `DMUX` 1:2).
+- [ ] Barramentos de 16 bits (`Not16`, `And16`, `Or16`, `Mux16`, `Or8Way`, `Mux4Way16`, `Mux8Way16`, `DMux4Way`, `DMux8Way`).
 - [ ] Aritmética digital (`HalfAdder`, `FullAdder`, `Add16`, `Inc16` e `ALU` de 16 bits).
 - [ ] Circuitos sequenciais com clock (`DFF`, Registrador `Bit`, `Register16`, `RAM` e `PC`).
 - [ ] Deploy contínuo em container no Hugging Face Spaces.
