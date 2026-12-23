@@ -248,3 +248,35 @@ def simulate_ram16k(
         raise HTTPException(status_code=504, detail="Timeout na simulação Verilog")
     except Exception as e:
         raise HTTPException(status_code=500, detail=str(e))
+
+
+@router.get("/pc")
+def simulate_pc(
+    in_val: int = Query(0, alias="in", ge=0, le=65535),
+    load: int = Query(0, ge=0, le=1),
+    inc: int = Query(0, ge=0, le=1),
+    reset: int = Query(0, ge=0, le=1),
+    q: int = Query(-1, ge=-1, le=65535),
+    clk_prev: int = Query(0, ge=0, le=1),
+    clk: int = Query(1, ge=0, le=1),
+):
+    try:
+        result = run_vvp(
+            "pc.vvp",
+            {"in": in_val, "load": load, "inc": inc, "reset": reset, "q": q, "clk_prev": clk_prev, "clk": clk},
+        )
+        return {
+            "circuit": "PC",
+            "type": "sequential",
+            "has_clock": True,
+            "inputs": {"in": in_val, "load": load, "inc": inc, "reset": reset},
+            "clock": {"prev": clk_prev, "next": clk},
+            "state_prev": {"q": None if q < 0 else q},
+            "outputs": {"q": parse_bit_output(result)},
+        }
+    except FileNotFoundError as e:
+        raise HTTPException(status_code=500, detail=str(e))
+    except subprocess.TimeoutExpired:
+        raise HTTPException(status_code=504, detail="Timeout na simulação Verilog")
+    except Exception as e:
+        raise HTTPException(status_code=500, detail=str(e))

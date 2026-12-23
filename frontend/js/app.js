@@ -128,6 +128,19 @@ function draw(v, out) {
         box(220, 30, 220, 90, circuit.name, `RAM[${addr}]=${qStr}`) +
         wire(440, 75, 495, 75, qVal) +
         text(505, 79, `OUT=${qStr}`, 'start');
+    } else if (circuit.id === 'pc') {
+      const qStr = format(state.q, 16);
+      s += text(15, 38, `IN=${v.IN}`, 'start') +
+        text(15, 68, `LOAD=${v.LOAD}`, 'start') +
+        text(15, 98, `INC=${v.INC}`, 'start') +
+        text(15, 128, `RESET=${v.RESET}`, 'start') +
+        wire(110, 34, 220, 44, v.IN) +
+        wire(110, 64, 220, 64, v.LOAD) +
+        wire(110, 94, 220, 84, v.INC) +
+        wire(110, 124, 220, 104, v.RESET) +
+        box(220, 30, 220, 90, 'PC (16-bit)', `OUT=${qStr}`) +
+        wire(440, 75, 495, 75, state.q) +
+        text(505, 79, `OUT=${qStr}`, 'start');
     } else if (circuit.id === 'bit' || circuit.id === 'register') {
       s += text(15, 45, `IN=${v.IN}`, 'start') + text(15, 90, `LOAD=${v.LOAD}`, 'start') +
         wire(85, 40, 180, 55, v.IN) + wire(85, 85, 180, 90, v.LOAD) +
@@ -334,8 +347,10 @@ async function loadEdaStatus() {
 function evalNext(prevQ, v) {
   return circuit.id === 'dff'
     ? L.dff({ clk: 0, q: prevQ }, 1, v.D)
-    : getRamSize(circuit) > 0
-      ? L.ramN({ clk: 0, mem: state.mem || {}, q: prevQ }, 1, v.IN, v.LOAD, v.ADDRESS, getRamSize(circuit))
+    : circuit.id === 'pc'
+      ? L.pc({ clk: 0, q: prevQ }, 1, v.IN, v.LOAD, v.INC, v.RESET)
+      : getRamSize(circuit) > 0
+        ? L.ramN({ clk: 0, mem: state.mem || {}, q: prevQ }, 1, v.IN, v.LOAD, v.ADDRESS, getRamSize(circuit))
       : circuit.id === 'register'
         ? L.register({ clk: 0, q: prevQ }, 1, v.IN, v.LOAD)
       : L.bit({ clk: 0, q: prevQ }, 1, v.IN, v.LOAD);

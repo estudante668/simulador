@@ -158,6 +158,27 @@ const Circuits = (() => {
   const ram4kCircuit  = makeRamCircuit('ram4k',  'RAM4K',  'rtl/sequential/ram4k.v',  '/api/sequential/ram4k',  4096,  12, 'Memória de 4096 registradores de 16 bits (endereço de 12 bits).');
   const ram16kCircuit = makeRamCircuit('ram16k', 'RAM16K', 'rtl/sequential/ram16k.v', '/api/sequential/ram16k', 16384, 14, 'Memória de 16384 registradores de 16 bits (endereço de 14 bits).');
 
+
+  const pcCircuit = {
+    ...c(
+      'pc', 'PC', 3, 'rtl/sequential/pc.v', '/api/sequential/pc',
+      [word('IN', 23), bit('LOAD', 0), bit('INC', 1), bit('RESET', 0)],
+      'Program Counter de 16 bits com prioridade: RESET > LOAD > INC > mantém.',
+      'if (reset) 0; else if (load) IN; else if (inc) OUT+1; else OUT',
+      null,
+      o => [output('OUT', o.q, 16)]
+    ),
+    toQuery: (v, st) => ({
+      in: v.IN,
+      load: v.LOAD,
+      inc: v.INC,
+      reset: v.RESET,
+      q: st.lastEdge.q_prev === null ? -1 : st.lastEdge.q_prev,
+      clk_prev: st.lastEdge.clk_prev,
+      clk: st.lastEdge.clk,
+    }),
+  };
+
   return [
     ...gates,
     c('mux', 'MUX', 1, 'rtl/routing/mux.v', '/api/routing/mux', [bit('A', 0), bit('B', 1), sel(1)],
@@ -215,5 +236,6 @@ const Circuits = (() => {
     ram512Circuit,
     ram4kCircuit,
     ram16kCircuit,
+    pcCircuit,
   ];
 })();

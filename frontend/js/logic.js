@@ -76,9 +76,19 @@ const Logic = (() => {
     const q = addr in mem ? mem[addr] : null;
     return { clk, mem, q };
   }
+    function pc(state, clk, inVal, load, inc, reset) {
+    const rising = state.clk === 0 && clk === 1;
+    let q = state.q;
+    if (rising) {
+      if (reset === 1) q = 0;
+      else if (load === 1) q = inVal & 0xFFFF;
+      else if (inc === 1) q = (q === null || q === undefined) ? null : (q + 1) & 0xFFFF;
+    }
+    return { clk, q };
+  }
   return {
     word, signed, and, or, nand, xor, not, nor, xnor, mux, dmux,
     not16, and16, or16, mux16, or8way, mux4way16, mux8way16, dmux4way, dmux8way,
-    halfAdder, fullAdder, add16, inc16, alu, dff, bit, register, ram8, ramN, ALU_OPS
+    halfAdder, fullAdder, add16, inc16, alu, dff, bit, register, ram8, ramN, pc, ALU_OPS
   };
 })();
