@@ -113,7 +113,22 @@ function draw(v, out) {
     }
   } else if (!circuit.run) {
     const d = circuit.id === 'dff' ? v.D : v.LOAD ? v.IN : state.q;
-    if (circuit.id === 'bit' || circuit.id === 'register') {
+    if (getRamSize(circuit) > 0) {
+      const sz = getRamSize(circuit);
+      const bits = Math.round(Math.log2(sz));
+      const addr = (v.ADDRESS ?? 0) & (sz - 1);
+      const qVal = (state.mem && (addr in state.mem)) ? state.mem[addr] : null;
+      const qStr = format(qVal, 16);
+      s += text(15, 45, `IN=${v.IN}`, 'start') +
+        text(15, 80, `LOAD=${v.LOAD}`, 'start') +
+        text(15, 115, `ADDR[${bits}]=${addr}`, 'start') +
+        wire(125, 40, 220, 50, v.IN) +
+        wire(125, 75, 220, 75, v.LOAD) +
+        wire(125, 110, 220, 100, addr) +
+        box(220, 30, 220, 90, circuit.name, `RAM[${addr}]=${qStr}`) +
+        wire(440, 75, 495, 75, qVal) +
+        text(505, 79, `OUT=${qStr}`, 'start');
+    } else if (circuit.id === 'bit' || circuit.id === 'register') {
       s += text(15, 45, `IN=${v.IN}`, 'start') + text(15, 90, `LOAD=${v.LOAD}`, 'start') +
         wire(85, 40, 180, 55, v.IN) + wire(85, 85, 180, 90, v.LOAD) +
         box(180, 35, 110, 85, 'MUX', `D=${format(d, 1)}`) + wire(290, 75, 345, 75, d) +
