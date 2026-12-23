@@ -424,10 +424,15 @@ function renderRam8Panel() {
   panel.style.display = 'block';
   if (!state.mem || typeof state.mem !== 'object') state.mem = {};
 
+  const maxAddr = ramSize - 1;
+  const bits = Math.round(Math.log2(ramSize));
   let addr = 0;
-  try { addr = (read().ADDRESS ?? 0) & (ramSize - 1); } catch {}
-  const base = Math.floor(addr / 8) * 8;
-  const indices = Array.from({ length: Math.min(8, ramSize) }, (_, k) => base + k);
+  try { addr = (read().ADDRESS ?? 0) & maxAddr; } catch {}
+
+  const pageSize = ramSize <= 512 ? ramSize : 128;
+  const base = Math.floor(addr / pageSize) * pageSize;
+  const end = Math.min(base + pageSize - 1, maxAddr);
+  const indices = Array.from({ length: end - base + 1 }, (_, k) => base + k);
 
   const rows = indices.map(i => {
     const val = (i in state.mem) ? state.mem[i] : null;
@@ -435,52 +440,71 @@ function renderRam8Panel() {
     const bg = active ? 'background:#4b3f11; color:#ffe57f; font-weight:700;' : 'background:#141e2b; color:#cbd5e1;';
     const disp = val === null || val === undefined ? 'X' : `${toSigned16(val)}${val >= 32768 ? ` (${val})` : ''}`;
     return `<tr data-addr="${i}" style="${bg} cursor:pointer;">
-      <td style="padding:4px 10px; border-bottom:1px solid #243242;">${i}</td>
+      <td style="padding:4px 10px; border-bottom:1px solid #243242; font-family:monospace;">${i}</td>
       <td style="padding:4px 10px; border-bottom:1px solid #243242; text-align:right; font-family:monospace;">${disp}</td>
     </tr>`;
   }).join('');
 
+  const navBtns = ramSize > pageSize ? `
+    <button id="btnRamPrev" type="button" style="padding:4px 8px; font-size:12px; cursor:pointer;" ${base === 0 ? 'disabled' : ''}>◀ -${pageSize}</button>
+    <button id="btnRamNext" type="button" style="padding:4px 8px; font-size:12px; cursor:pointer;" ${end >= maxAddr ? 'disabled' : ''}>+${pageSize} ▶</button>
+  ` : '';
+
+  const rangeInfo = ramSize > pageSize
+    ? `Exibindo ${base}..${end} de 0..${maxAddr}`
+    : `0..${maxAddr}`;
+
   panel.innerHTML = `
-    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
-      <strong style="font-size:13px; color:#e2e8f0;">${circuit.name} · Bloco ${base}..${base + indices.length - 1} (clique para ler)</strong>
-      <button id="btnRam8Sample" type="button" style="padding:4px 8px; font-size:12px; cursor:pointer;">Carregar exemplo do vídeo</button>
+    <div style="display:flex; flex-wrap:wrap; gap:6px; justify-content:space-between; align-items:center; margin-bottom:8px;">
+      <strong style="font-size:13px; color:#e2e8f0;">${circuit.name} · ${ramSize} endereços (${bits} bits) · ${rangeInfo}</strong>
+      <div style="display:flex; gap:6px;">
+        ${navBtns}
+        <button id="btnRam8Sample" type="button" style="padding:4px 8px; font-size:12px; cursor:pointer;">Carregar exemplo do vídeo</button>
+      </div>
     </div>
-    <table style="width:100%; border-collapse:collapse; font-size:13px;">
-      <thead>
-        <tr style="color:#94a3b8; text-align:left;">
-          <th style="padding:4px 10px; border-bottom:1px solid #334155;">Addr</th>
-          <th style="padding:4px 10px; border-bottom:1px solid #334155; text-align:right;">Valor (16-bit)</th>
-        </tr>
-      </thead>
-      <tbody>${rows}</tbody>
-    </table>
+    <div style="max-height:280px; overflow-y:auto; border:1px solid #243242; border-radius:6px;">
+      <table style="width:100%; border-collapse:collapse; font-size:13px;">
+        <thead style="position:sticky; top:0; background:#0f1722; z-index:1;">
+          <tr style="color:#94a3b8; text-align:left;">
+            <th style="padding:6px 10px; border-bottom:1px solid #334155;">Addr</th>
+            <th style="padding:6px 10px; border-bottom:1px solid #334155; text-align:right;">Valor (16-bit)</th>
+          </tr>
+        </thead>
+        <tbody>${rows}</tbody>
+      </table>
+    </div>
   `;
 
+  const setAddr = (a) => {
+    const clamped = Math.max(0, Math.min(maxAddr, a));
+    const inp = $('in-ADDRESS');
+    if (inp) inp.value = String(clamped);
+    const val = (clamped in state.mem) ? state.mem[clamped] : null;
+    state.q = val;
+    state.lastEdge = { clk_prev: 0, clk: 0, q_prev: val };
+    update();
+  };
+
   panel.querySelectorAll('tr[data-addr]').forEach(tr => {
-    tr.addEventListener('click', () => {
-      const a = Number(tr.dataset.addr);
-      const inp = $('in-ADDRESS');
-      if (inp) { inp.value = String(a); }
-      state.q = state.mem[a];
-      state.lastEdge = { clk_prev: 0, clk: 0, q_prev: state.mem[a] };
-      update();
-    });
+    tr.addEventListener('click', () => setAddr(Number(tr.dataset.addr)));
   });
+
+  const btnPrev = $('btnRamPrev');
+  if (btnPrev) btnPrev.addEventListener('click', () => setAddr(base - pageSize));
+  const btnNext = $('btnRamNext');
+  if (btnNext) btnNext.addEventListener('click', () => setAddr(base + pageSize));
 
   const btnSample = $('btnRam8Sample');
   if (btnSample) {
     btnSample.addEventListener('click', () => {
-      // Valores exatos do vídeo: 0:23, 1:-192, 2:5, 3:0, 4:7, 5:8373, 6:0, 7:6252
-      state.mem = [23, (-192) & 0xFFFF, 5, 0, 7, 8373, 0, 6252];
-      const inpLoad = $('in-LOAD');
-      const inpIn = $('in-IN');
-      const inpAddr = $('in-ADDRESS');
+      state.mem = { 0: 23, 1: (-192) & 0xFFFF, 2: 5, 3: 0, 4: 7, 5: 8373, 6: 0, 7: 6252 };
+      const inpIn = $('in-IN'), inpLoad = $('in-LOAD');
       if (inpIn) inpIn.value = '0';
       if (inpLoad) inpLoad.value = '0';
-      if (inpAddr) inpAddr.value = '0';
-      state.q = state.mem[0];
-      state.lastEdge = { clk_prev: 0, clk: 0, q_prev: state.mem[0] };
-      update();
+      setAddr(0);
     });
   }
+
+  const activeRow = panel.querySelector(`tr[data-addr="${addr}"]`);
+  if (activeRow) activeRow.scrollIntoView({ block: 'nearest' });
 }
