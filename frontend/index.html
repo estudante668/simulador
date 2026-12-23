@@ -1,50 +1,81 @@
-<!DOCTYPE html>
+<!doctype html>
 <html lang="pt-BR">
 <head>
-  <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Simulador de Hardware - Portas Combinacionais</title>
-  <link rel="stylesheet" href="/css/style.css" />
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Digital Logic Engineering Lab | Simulador HDL</title>
+  <link rel="stylesheet" href="/css/style.css?v=18" />
+  <script defer src="/js/logic.js?v=18"></script>
+  <script defer src="/js/circuits.js?v=18"></script>
+  <script defer src="/js/app.js?v=18"></script>
 </head>
 <body>
-  <main class="container">
-    <header>
-      <div>
-        <h1>Simulador de Hardware</h1>
-        <p id="circuit-subtitle"></p>
-      </div>
-      <span id="type-badge" class="type-badge combinational">Combinacional (sem clock)</span>
-    </header>
+  <header>
+    <div class="wrap">
+      <p class="eyebrow">DIGITAL LOGIC ENGINEERING LAB / VERIFICAÇÃO HDL ASSISTIDA POR SOFTWARE</p>
+      <h1>Da porta lógica à memória de 1 bit</h1>
+      <p>25 circuitos · Prévia funcional em JavaScript + execução HDL real (iverilog/vvp) via FastAPI</p>
+    </div>
+  </header>
 
-    <nav id="gate-tabs" class="gate-tabs" aria-label="Seleção de circuito"></nav>
+  <div class="layout">
+    <nav aria-label="Circuitos" id="nav"></nav>
+    <main>
+      <section class="panel intro">
+        <p id="chapter" class="eyebrow"></p>
+        <h2 id="name"></h2>
+        <code id="rtlPath"></code>
+        <p id="description"></p>
+        <pre id="formula"></pre>
+      </section>
 
-    <section class="card">
-      <div class="controls-bar">
-        <div class="btn-group">
-          <div id="input-buttons" class="btn-group"></div>
-          <button id="btn-step" class="ctrl step-btn" onclick="stepSimulation()">
-            &#9654; Simular Passo
-          </button>
-          <button class="ctrl reset-btn" onclick="resetSim()">Limpar</button>
+      <section class="panel">
+        <h3>1. Entradas</h3>
+        <div id="preset" hidden>
+          <label for="op">Operação da ALU</label>
+          <select id="op"></select>
         </div>
-        <div class="step-badge">
-          <span id="step-label">Passo:</span>
-          <strong id="step-num">V1</strong>
+        <p class="hint">Palavras: decimal, hexadecimal (0x) ou binário (0b); -32768 a 65535 para 16 bits.</p>
+        <div id="inputs"></div>
+        <p id="error" role="alert"></p>
+        <div id="clock" hidden>
+          <p id="clkStatus"></p>
+          <button id="toggle">Tick / Tock</button>
+          <button id="pulse">Tick + Tock</button>
+          <button id="restart" class="secondary">Reiniciar simulação (X)</button>
+          <p class="hint">O pulso força CLK=0 → 1 → 0. Reiniciar limpa apenas o estado virtual (X), não representa um pino RESET.</p>
         </div>
-      </div>
+      </section>
 
-      <div id="output" class="output"></div>
-      <div id="status-bar" class="status-bar"></div>
-    </section>
+      <section class="panel">
+        <h3>2. Fluxo dos sinais</h3>
+        <svg id="diagram" role="img" aria-label="Diagrama funcional"></svg>
+        <p class="hint">Verde indica sinal lógico 1; cinza indica 0. Barramentos e X são rotulados pelo valor. Diagrama funcional, não netlist física.</p>
 
-    <section class="card">
-      <h2 class="section-title">Diagrama de Sinais (Bits de Entrada &rarr; Bits de Resposta)</h2>
-      <div class="waveform-wrap">
-        <svg id="wave-svg" class="waveform" viewBox="0 0 800 210"></svg>
-      </div>
-    </section>
-  </main>
+        <div class="hdl-box" id="hdlBox">
+          <p class="eyebrow" id="hdlTitle">BACKEND HDL</p>
+          <p class="hdl-meta" id="hdlMeta"></p>
+          <div class="hdl-actions">
+            <button id="btnRunHdl" class="hdl-btn">Executar iverilog/vvp</button>
+            <span id="hdlBadge" class="hdl-badge"></span>
+          </div>
+          <p id="hdlStatus" class="hint"></p>
+        </div>
 
-  <script src="/js/app.js?v=3"></script>
+        <div id="outputs" aria-live="polite"></div>
+        <p id="explanation"></p>
+      </section>
+
+      <section class="panel" id="detailsPanel">
+        <h3 id="detailsTitle">3. Tabela-verdade</h3>
+        <div class="tablewrap" id="details"></div>
+      </section>
+
+      <footer>
+        <span id="edaStatus">Verificando toolchain EDA no servidor...</span>
+        <span> · Simulação funcional (sem temporização física).</span>
+      </footer>
+    </main>
+  </div>
 </body>
 </html>

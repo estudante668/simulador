@@ -1,447 +1,486 @@
-const MAX_SAMPLES = 10;
-
-const BINARY_INPUTS = [
-  { key: "a", label: "in: a", color: "#f8fafc" },
-  { key: "b", label: "in: b", color: "#38bdf8" },
-];
-
-const SINGLE_OUTPUT = [{ key: "y", label: "out: y", color: "#22c55e" }];
-
-const CIRCUITS = {
-  not: {
-    label: "NOT",
-    name: "Porta NOT",
-    expr: "y = ~a",
-    rtlPath: "rtl/gates/not.v",
-    endpoint: "/api/gates/not",
-    type: "combinational",
-    hasClock: false,
-    inputs: [{ key: "a", label: "in: a", color: "#f8fafc" }],
-    outputs: SINGLE_OUTPUT,
-  },
-  and: {
-    label: "AND",
-    name: "Porta AND",
-    expr: "y = a & b",
-    rtlPath: "rtl/gates/and.v",
-    endpoint: "/api/gates/and",
-    type: "combinational",
-    hasClock: false,
-    inputs: BINARY_INPUTS,
-    outputs: SINGLE_OUTPUT,
-  },
-  or: {
-    label: "OR",
-    name: "Porta OR",
-    expr: "y = a | b",
-    rtlPath: "rtl/gates/or.v",
-    endpoint: "/api/gates/or",
-    type: "combinational",
-    hasClock: false,
-    inputs: BINARY_INPUTS,
-    outputs: SINGLE_OUTPUT,
-  },
-  nand: {
-    label: "NAND",
-    name: "Porta NAND",
-    expr: "y = ~(a & b)",
-    rtlPath: "rtl/gates/nand.v",
-    endpoint: "/api/gates/nand",
-    type: "combinational",
-    hasClock: false,
-    inputs: BINARY_INPUTS,
-    outputs: SINGLE_OUTPUT,
-  },
-  nor: {
-    label: "NOR",
-    name: "Porta NOR",
-    expr: "y = ~(a | b)",
-    rtlPath: "rtl/gates/nor.v",
-    endpoint: "/api/gates/nor",
-    type: "combinational",
-    hasClock: false,
-    inputs: BINARY_INPUTS,
-    outputs: SINGLE_OUTPUT,
-  },
-  xor: {
-    label: "XOR",
-    name: "Porta XOR",
-    expr: "y = a ^ b",
-    rtlPath: "rtl/gates/xor.v",
-    endpoint: "/api/gates/xor",
-    type: "combinational",
-    hasClock: false,
-    inputs: BINARY_INPUTS,
-    outputs: SINGLE_OUTPUT,
-  },
-  xnor: {
-    label: "XNOR",
-    name: "Porta XNOR",
-    expr: "y = ~(a ^ b)",
-    rtlPath: "rtl/gates/xnor.v",
-    endpoint: "/api/gates/xnor",
-    type: "combinational",
-    hasClock: false,
-    inputs: BINARY_INPUTS,
-    outputs: SINGLE_OUTPUT,
-  },
+function getRamSize(c) { return !c ? 0 : (c.ramSize || (c.id === 'ram8' ? 8 : 0)); }
+'use strict';
+const $ = id => document.getElementById(id), L = Logic;
+const groups = {
+  1: 'Project 01 · Lógica combinacional',
+  2: 'Project 02 · Aritmética digital',
+  3: 'Project 03 · Lógica sequencial',
 };
 
-let activeKey = "and";
-let stepCount = 1;
-let stagedInputs = {};
-let lastInputs = {};
-let lastOutputs = {};
-let history = [];
-let isBusy = false;
+let circuit;
+let state = { clk: 0, q: null, cycle: 0, pending: null, mem: {}, pendingMem: null, lastEdge: { clk_prev: 0, clk: 0, q_prev: null } };
 
-function getCircuit() {
-  return CIRCUITS[activeKey];
-}
+const bin = (v, w) => v === null ? 'X' : v.toString(2).padStart(w, '0');
+const format = (v, w) => v === null ? 'X' : w === 1 ? String(v) : bin(v, w);
 
-function inputsChanged() {
-  const circuit = getCircuit();
-  return circuit.inputs.some((s) => stagedInputs[s.key] !== lastInputs[s.key]);
-}
-
-async function selectCircuit(key) {
-  if (isBusy || key === activeKey) return;
-  activeKey = key;
-  renderTabs();
-  await resetSim();
-}
-
-async function simulateVerilog(payload) {
-  const circuit = getCircuit();
-  const params = new URLSearchParams(payload);
-  const response = await fetch(`${circuit.endpoint}?${params.toString()}`);
-  const data = await response.json();
-
-  if (!response.ok) {
-    throw new Error(data.detail || `HTTP ${response.status}`);
+function parse(raw, width) {
+  raw = raw.trim();
+  if (!/^(?:-?\d+|0x[0-9a-f]+|0b[01]+)$/i.test(raw)) {
+    throw Error('Use um inteiro decimal, 0x hexadecimal ou 0b binário.');
   }
-  return data.outputs;
-}
-
-function toggleInput(pin) {
-  if (isBusy) return;
-  stagedInputs = {
-    ...stagedInputs,
-    [pin]: stagedInputs[pin] === 1 ? 0 : 1,
-  };
-  renderControls();
-}
-
-async function stepSimulation() {
-  if (isBusy) return;
-  isBusy = true;
-
-  const stepBtn = document.getElementById("btn-step");
-  stepBtn.disabled = true;
-
-  const circuit = getCircuit();
-  const payload = circuit.hasClock
-    ? { ...stagedInputs, ...lastOutputs }
-    : { ...stagedInputs };
-
-  try {
-    const outputs = await simulateVerilog(payload);
-    stepCount += 1;
-    lastInputs = { ...stagedInputs };
-    lastOutputs = { ...outputs };
-
-    history.push({
-      step: stepCount,
-      inputs: { ...lastInputs },
-      outputs: { ...lastOutputs },
-    });
-    if (history.length > MAX_SAMPLES) history.shift();
-
-    render();
-  } catch (err) {
-    showError(err.message);
-  } finally {
-    isBusy = false;
-    stepBtn.disabled = false;
+  const n = Number(raw), min = width === 16 ? -32768 : 0;
+  if (!Number.isSafeInteger(n) || n < min || n >= 2 ** width) {
+    throw Error(`Valor fora do intervalo ${min} a ${2 ** width - 1}.`);
   }
+  return n < 0 ? n + 2 ** width : n;
 }
 
-async function resetSim() {
-  if (isBusy) return;
-  isBusy = true;
-
-  const circuit = getCircuit();
-  const zeroInputs = {};
-  circuit.inputs.forEach((s) => (zeroInputs[s.key] = 0));
-
-  try {
-    const outputs = await simulateVerilog(zeroInputs);
-    stepCount = 1;
-    stagedInputs = { ...zeroInputs };
-    lastInputs = { ...zeroInputs };
-    lastOutputs = { ...outputs };
-    history = [
-      {
-        step: stepCount,
-        inputs: { ...lastInputs },
-        outputs: { ...lastOutputs },
-      },
-    ];
-    render();
-  } catch (err) {
-    showError(err.message);
-  } finally {
-    isBusy = false;
-  }
+function read() {
+  return Object.fromEntries(circuit.inputs.map(f => [f.name, parse($('in-' + f.name).value, f.width)]));
 }
 
-function showError(msg) {
-  const outEl = document.getElementById("output");
-  outEl.textContent = `Erro: ${msg}`;
-  outEl.classList.remove("high");
-  outEl.classList.add("error");
+function getOutputs(v) {
+  return circuit.run ? circuit.run(v) : [{ name: 'Q', width: 1, value: state.q }];
 }
 
-function renderTabs() {
-  const nav = document.getElementById("gate-tabs");
-  nav.innerHTML = Object.entries(CIRCUITS)
-    .map(
-      ([key, c]) =>
-        `<button class="gate-tab ${key === activeKey ? "active" : ""}" onclick="selectCircuit('${key}')">${c.label}</button>`
-    )
-    .join("");
+function resetHdlBanner() {
+  $('hdlTitle').textContent = `BACKEND HDL · ${circuit.name.toUpperCase()}`;
+  $('hdlMeta').textContent = `${circuit.rtlPath} · ${circuit.endpoint}`;
+  $('hdlBadge').className = 'hdl-badge';
+  $('hdlBadge').textContent = '';
+  $('hdlStatus').textContent = 'Modelo JavaScript (prévia). Execute o HDL para validar as entradas atuais no iverilog/vvp.';
 }
 
-function renderControls() {
-  const circuit = getCircuit();
+function select(id) {
+  circuit = Circuits.find(c => c.id === id);
+  state = { clk: 0, q: null, cycle: 0, pending: null, mem: {}, pendingMem: null, lastEdge: { clk_prev: 0, clk: 0, q_prev: null } };
+  document.querySelectorAll('nav button').forEach(b => b.setAttribute('aria-current', String(b.dataset.id === id)));
+  $('chapter').textContent = groups[circuit.group];
+  $('name').textContent = circuit.name;
+  $('rtlPath').textContent = circuit.rtlPath;
+  $('description').textContent = circuit.description;
+  $('formula').textContent = circuit.formula;
+  $('preset').hidden = id !== 'alu';
+  $('clock').hidden = !!circuit.run;
+  $('inputs').replaceChildren();
 
-  document.getElementById("circuit-subtitle").innerHTML =
-    `${circuit.name} (<code>${circuit.rtlPath}</code> &mdash; <code>${circuit.expr}</code>) executada em <code>iverilog/vvp</code> + <code>FastAPI</code>`;
-
-  const badge = document.getElementById("type-badge");
-  badge.textContent = circuit.hasClock
-    ? "Sequencial (com clock)"
-    : "Combinacional (sem clock)";
-  badge.className = `type-badge ${circuit.type}`;
-
-  const inputBox = document.getElementById("input-buttons");
-  inputBox.innerHTML = circuit.inputs
-    .map((sig) => {
-      const val = stagedInputs[sig.key] ?? 0;
-      return `<button class="ctrl toggle-btn ${val === 1 ? "high" : ""}" onclick="toggleInput('${sig.key}')">${sig.key} = ${val}</button>`;
-    })
-    .join("");
-
-  const stepBtn = document.getElementById("btn-step");
-  stepBtn.innerHTML = circuit.hasClock
-    ? "&#9654; Pulso de Clock"
-    : "&#9654; Simular Passo";
-  stepBtn.classList.toggle("clock-mode", circuit.hasClock);
-
-  const stepLabel = circuit.hasClock ? `t=${stepCount}` : `V${stepCount}`;
-  document.getElementById("step-label").textContent = circuit.hasClock
-    ? "Ciclo:"
-    : "Passo:";
-  document.getElementById("step-num").textContent = stepLabel;
-
-  const simInText = circuit.inputs.map((s) => `${s.key}=${lastInputs[s.key]}`).join(", ");
-  const simOutText = circuit.outputs.map((s) => `${s.key}=${lastOutputs[s.key]}`).join(", ");
-  const anyHigh = circuit.outputs.some((s) => lastOutputs[s.key] === 1);
-
-  const outEl = document.getElementById("output");
-  outEl.textContent = `${stepLabel} — Entradas: ${simInText}  →  Resposta: ${simOutText}`;
-  outEl.classList.remove("error");
-  outEl.classList.toggle("high", anyHigh);
-
-  const stagedText = circuit.inputs.map((s) => `${s.key}=${stagedInputs[s.key]}`).join(", ");
-  const pending = inputsChanged();
-  const statusEl = document.getElementById("status-bar");
-  statusEl.classList.toggle("pending", pending);
-
-  const nextLabel = circuit.hasClock ? `t=${stepCount + 1}` : `V${stepCount + 1}`;
-  if (pending) {
-    statusEl.innerHTML =
-      `<strong>Entradas alteradas (${stagedText}):</strong> clique em <strong>Simular Passo</strong> para ler no Verilog e registar <code>${nextLabel}</code>.`;
-  } else {
-    statusEl.innerHTML =
-      `<strong>Entradas mantidas (${stagedText}):</strong> clicar em <strong>Simular Passo</strong> repetirá os mesmos níveis no gráfico em <code>${nextLabel}</code>.`;
-  }
-}
-
-function buildWavePath(points, yLow, yHigh, xStart, stepW) {
-  if (points.length === 0) return "";
-  let d = "";
-
-  points.forEach((val, i) => {
-    const x1 = xStart + i * stepW;
-    const x2 = x1 + stepW;
-    const y = val === 1 ? yHigh : yLow;
-
-    if (i === 0) {
-      d += `M ${x1} ${y} L ${x2} ${y}`;
+  for (const f of circuit.inputs) {
+    const div = document.createElement('div');
+    div.className = 'field';
+    const label = document.createElement('label');
+    label.htmlFor = 'in-' + f.name;
+    label.textContent = f.name + (f.width > 1 ? ` · ${f.width} bits` : '');
+    div.append(label);
+    const el = document.createElement(f.width <= 3 ? 'select' : 'input');
+    el.id = label.htmlFor;
+    if (f.width <= 3) {
+      for (let n = 0; n < 2 ** f.width; n++) el.add(new Option(bin(n, f.width), String(n)));
     } else {
-      const prevY = points[i - 1] === 1 ? yHigh : yLow;
-      if (prevY !== y) d += ` L ${x1} ${y}`;
-      d += ` L ${x2} ${y}`;
+      el.type = 'text'; el.autocomplete = 'off'; el.spellcheck = false;
     }
-  });
-
-  return d;
-}
-
-function buildClockPath(count, yLow, yHigh, xStart, stepW) {
-  let d = "";
-  for (let i = 0; i < count; i++) {
-    const x1 = xStart + i * stepW;
-    const xm = x1 + stepW / 2;
-    const x2 = x1 + stepW;
-    d += i === 0
-      ? `M ${x1} ${yHigh} L ${xm} ${yHigh} L ${xm} ${yLow} L ${x2} ${yLow}`
-      : ` L ${x1} ${yHigh} L ${xm} ${yHigh} L ${xm} ${yLow} L ${x2} ${yLow}`;
+    el.value = f.value;
+    el.addEventListener('input', () => {
+      if (!circuit.run) {
+        state.lastEdge = { clk_prev: state.clk, clk: state.clk, q_prev: state.q };
+      }
+      update();
+    });
+    div.append(el);
+    $('inputs').append(div);
   }
-  return d;
+  update();
 }
 
-function buildTrackGuides(yLow, yHigh, xStart, endX) {
-  return `
-    <line x1="${xStart}" y1="${yHigh}" x2="${endX}" y2="${yHigh}" stroke="#172033" stroke-width="1" />
-    <line x1="${xStart}" y1="${yLow}" x2="${endX}" y2="${yLow}" stroke="#172033" stroke-width="1" />
-    <text x="${xStart - 10}" y="${yHigh + 4}" fill="#64748b" font-size="10" font-family="monospace" text-anchor="end">1</text>
-    <text x="${xStart - 10}" y="${yLow + 4}" fill="#64748b" font-size="10" font-family="monospace" text-anchor="end">0</text>
+function text(x, y, s, anchor = 'middle') { return `<text x="${x}" y="${y}" text-anchor="${anchor}">${s}</text>`; }
+function wire(x1, y1, x2, y2, v) { return `<path class="wire${v === 1 ? ' on' : ''}" d="M${x1} ${y1} H${(x1 + x2) / 2} V${y2} H${x2}"/>`; }
+function box(x, y, w, h, name, value = '') {
+  return `<rect class="block" x="${x}" y="${y}" width="${w}" height="${h}" rx="6"/>` +
+    text(x + w / 2, y + h / 2 - (value !== '' ? 8 : -4), name) +
+    (value !== '' ? text(x + w / 2, y + h / 2 + 12, value) : '');
+}
+
+function draw(v, out) {
+  const svg = $('diagram');
+  let s = '', h = 250;
+  if (circuit.id === 'half' || circuit.id === 'full') {
+    const full = circuit.id === 'full', r = L.halfAdder(v.A, v.B);
+    if (full) {
+      const t = L.halfAdder(r.sum, v.CIN); h = 285;
+      s += text(12, 35, `A=${v.A}`, 'start') + text(12, 70, `B=${v.B}`, 'start') + text(12, 150, `CIN=${v.CIN}`, 'start');
+      s += wire(60, 31, 100, 45, v.A) + wire(60, 66, 100, 75, v.B) + box(100, 25, 135, 75, 'Half Adder 1', `S=${r.sum} C=${r.carry}`);
+      s += wire(235, 45, 300, 120, r.sum) + wire(75, 146, 300, 150, v.CIN) + box(300, 100, 135, 75, 'Half Adder 2', `S=${t.sum} C=${t.carry}`);
+      s += wire(435, 120, 490, 120, t.sum) + text(500, 124, `SUM=${t.sum}`, 'start');
+      s += `<path class="wire${r.carry ? ' on' : ''}" d="M235 80 H255 V215 H300"/>` +
+        `<path class="wire${t.carry ? ' on' : ''}" d="M435 150 H450 V185 H280 V235 H300"/>` +
+        box(300, 195, 135, 60, 'OR', out[1].value) + wire(435, 215, 490, 215, out[1].value) + text(500, 219, `COUT=${out[1].value}`, 'start');
+    } else {
+      s += text(15, 44, `A=${v.A}`, 'start') + text(15, 100, `B=${v.B}`, 'start') +
+        wire(70, 40, 230, 55, v.A) + wire(70, 96, 230, 80, v.B) +
+        wire(70, 40, 230, 165, v.A) + wire(70, 96, 230, 190, v.B) +
+        box(230, 35, 140, 65, 'XOR', r.sum) + box(230, 145, 140, 65, 'AND', r.carry) +
+        wire(370, 67, 480, 67, r.sum) + wire(370, 177, 480, 177, r.carry) +
+        text(490, 71, `SUM=${r.sum}`, 'start') + text(490, 181, `CARRY=${r.carry}`, 'start');
+    }
+  } else if (!circuit.run) {
+    const d = circuit.id === 'dff' ? v.D : v.LOAD ? v.IN : state.q;
+    if (circuit.id === 'bit' || circuit.id === 'register') {
+      s += text(15, 45, `IN=${v.IN}`, 'start') + text(15, 90, `LOAD=${v.LOAD}`, 'start') +
+        wire(85, 40, 180, 55, v.IN) + wire(85, 85, 180, 90, v.LOAD) +
+        box(180, 35, 110, 85, 'MUX', `D=${format(d, 1)}`) + wire(290, 75, 345, 75, d) +
+        box(345, 35, 110, 85, 'DFF', `Q=${format(state.q, 1)}`) + wire(455, 75, 500, 75, state.q) +
+        text(510, 79, `Q=${format(state.q, 1)}`, 'start');
+      s += `<path class="wire${state.q === 1 ? ' on' : ''}" d="M475 75 V170 H155 V110 H180"/>` + text(305, 191, 'realimentação Q');
+    } else {
+      s += text(25, 65, `D=${v.D}`, 'start') + wire(85, 60, 345, 75, v.D) +
+        box(345, 35, 110, 85, 'DFF', `Q=${format(state.q, 1)}`) + wire(455, 75, 500, 75, state.q) +
+        text(510, 79, `Q=${format(state.q, 1)}`, 'start');
+    }
+    s += text(240, 230, `CLK=${state.clk}`) + `<path class="wire${state.clk ? ' on' : ''}" d="M290 225 H400 V120"/>`;
+  } else if (circuit.id === 'alu') {
+    const r = L.alu(v.X, v.Y, v.zx, v.nx, v.zy, v.ny, v.f, v.no);
+    s += text(70, 30, `X=${v.X}`) + text(70, 150, `Y=${v.Y}`) +
+      box(140, 12, 130, 70, 'zx / nx', `X'=${r.X}`) + box(140, 130, 130, 70, 'zy / ny', `Y'=${r.Y}`) +
+      wire(90, 43, 140, 43, v.X) + wire(90, 163, 140, 163, v.Y) +
+      wire(270, 47, 320, 85, r.X) + wire(270, 165, 320, 115, r.Y) +
+      box(320, 65, 110, 70, v.f ? 'ADD' : 'AND', r.result) + wire(430, 100, 460, 100, r.result) +
+      box(460, 65, 90, 70, 'no', v.no ? 'NOT' : 'PASS') + wire(550, 100, 580, 100, r.out) +
+      text(560, 160, `OUT=${r.out}`) + text(560, 180, `ZR=${r.zr} NG=${r.ng}`);
+  } else {
+    const ins = circuit.inputs, hRows = Math.max(ins.length, out.length, 3);
+    h = 40 + hRows * 30;
+    s += box(235, 15, 150, h - 30, circuit.name);
+    ins.forEach((f, i) => {
+      const y = 30 + i * 30;
+      s += text(12, y + 4, `${f.name}=${format(v[f.name], f.width)}`, 'start') +
+        wire(180, y, 235, y, f.width === 1 ? v[f.name] : null);
+    });
+    out.forEach((o, i) => {
+      const y = 30 + i * 30;
+      s += wire(385, y, 420, y, o.width === 1 ? o.value : null) +
+        text(425, y + 4, `${o.name}=${format(o.value, o.width)}`, 'start');
+    });
+  }
+  svg.setAttribute('viewBox', `0 0 650 ${h}`);
+  svg.setAttribute('aria-label', `Diagrama de ${circuit.name}`);
+  svg.innerHTML = s;
+}
+
+function table(headers, rows) {
+  return '<table><thead><tr>' + headers.map(x => `<th scope="col">${x}</th>`).join('') +
+    '</tr></thead><tbody>' + rows.map(r => `<tr${r.active ? ' class="selected"' : ''}>` +
+    r.cells.map(x => `<td>${x}</td>`).join('') + '</tr>').join('') + '</tbody></table>';
+}
+
+function details(v, out) {
+  if (circuit.id === 'add16' || circuit.id === 'inc16') {
+    $('detailsTitle').textContent = '3. Propagação do carry (bit 0 → bit 15)';
+    const r = L.add16(circuit.id === 'inc16' ? v.IN : v.A, circuit.id === 'inc16' ? 1 : v.B);
+    $('details').innerHTML = table(['Bit', 'A', 'B', 'Cin', 'Sum', 'Cout'], r.stages.map(s => ({
+      active: s.carry === 1,
+      cells: [s.i, s.a, s.b, s.cin, s.sum, s.carry],
+    })));
+    return;
+  }
+  if (circuit.id === 'alu') {
+    $('detailsTitle').textContent = '3. As 18 operações especificadas';
+    const code = ['zx', 'nx', 'zy', 'ny', 'f', 'no'].map(k => v[k]).join('');
+    $('details').innerHTML = table(['Controles', 'Operação', 'OUT (signed)', 'Hex', 'ZR', 'NG'], L.ALU_OPS.map(([bits, name]) => {
+      const r = L.alu(v.X, v.Y, ...bits.split('').map(Number));
+      return { active: bits === code, cells: [bits, name, L.signed(r.out), r.out.toString(16).padStart(4, '0'), r.zr, r.ng] };
+    }));
+    return;
+  }
+  if (!circuit.run) {
+    $('detailsTitle').textContent = '3. Regras de atualização';
+    $('details').innerHTML = table(['Clock', 'LOAD', 'Q próximo'], [
+      { cells: ['0 → 1', circuit.id !== 'dff' ? '1' : '—', circuit.id !== 'dff' ? 'IN' : 'D'] },
+      ...(circuit.id !== 'dff' ? [{ cells: ['0 → 1', '0', 'Q anterior'] }] : []),
+      { cells: ['Sem borda de subida', 'Qualquer', 'Q anterior'] },
+    ]);
+    return;
+  }
+  const bits = circuit.inputs.reduce((s, f) => s + f.width, 0);
+  const rows = [];
+  const headers = [...circuit.inputs.map(f => f.name), ...out.map(o => o.name)];
+  if (bits <= 8) {
+    $('detailsTitle').textContent = '3. Tabela-verdade completa';
+    for (let n = 0; n < 2 ** bits; n++) {
+      let x = n, vals = {};
+      for (const f of [...circuit.inputs].reverse()) {
+        vals[f.name] = x % (2 ** f.width);
+        x = Math.floor(x / (2 ** f.width));
+      }
+      rows.push({
+        active: circuit.inputs.every(f => v[f.name] === vals[f.name]),
+        cells: [...circuit.inputs.map(f => format(vals[f.name], f.width)), ...circuit.run(vals).map(o => format(o.value, o.width))],
+      });
+    }
+  } else if (circuit.inputs.some(f => f.name === 'SEL')) {
+    $('detailsTitle').textContent = '3. Todos os seletores (entradas atuais)';
+    const f = circuit.inputs.find(f => f.name === 'SEL');
+    for (let s = 0; s < 2 ** f.width; s++) {
+      const vals = { ...v, SEL: s };
+      rows.push({
+        active: s === v.SEL,
+        cells: [...circuit.inputs.map(f => format(vals[f.name], f.width)), ...circuit.run(vals).map(o => format(o.value, o.width))],
+      });
+    }
+  } else {
+    $('detailsTitle').textContent = '3. Operação bit a bit';
+    for (let i = 15; i >= 0; i--) {
+      rows.push({ cells: [i, ...circuit.inputs.map(f => (v[f.name] >> i) & 1), ...out.map(o => (o.value >> i) & 1)] });
+    }
+    headers.unshift('Bit');
+  }
+  $('details').innerHTML = table(headers, rows);
+}
+
+function renderOutputCards(out) {
+  $('outputs').innerHTML = out.map(o =>
+    `<div class="result"><span>${o.name}</span><strong>${o.value === null ? 'X' : o.value}</strong>` +
+    `<small class="mono">${o.width > 1 ? bin(o.value, o.width) : ''}</small>` +
+    `${o.width === 16 ? `<small>Hex: 0x${o.value.toString(16).padStart(4, '0').toUpperCase()} · signed: ${L.signed(o.value)}</small>` : ''}</div>`
+  ).join('');
+}
+
+function update() {
+  if (getRamSize(circuit) > 0) { try { const sz = getRamSize(circuit); const a = (read().ADDRESS ?? 0) & (sz - 1); const m = state.mem || {}; state.q = (a in m) ? m[a] : null; } catch {} }
+  let v;
+  try {
+    v = read();
+    $('error').textContent = '';
+  } catch (e) {
+    $('error').textContent = e.message;
+    $('outputs').replaceChildren();
+    $('diagram').replaceChildren();
+    $('details').replaceChildren();
+    $('explanation').textContent = '';
+    return;
+  }
+  const out = getOutputs(v);
+  renderOutputCards(out);
+  resetHdlBanner();
+  $('explanation').textContent = (circuit.id === 'half' || circuit.id === 'full')
+    ? `${v.A} + ${v.B}${circuit.id === 'full' ? ' + ' + v.CIN : ''} = ${out[1].value}${out[0].value} (binário) = ${v.A + v.B + (v.CIN || 0)} (decimal).`
+    : !circuit.run
+      ? `Q=${format(state.q, 1)}; ${state.q === null ? 'estado ainda não inicializado.' : 'estado armazenado.'}`
+      : '';
+  $('clkStatus').textContent = `Time: ${state.cycle || 0}${state.clk ? '+' : ''} · ${state.clk ? 'Interno (D) = ' + (state.pending ?? 'X') + ' · ' : ''}Q = ${format(state.q, 1)}`;
+  if (circuit.id === 'alu') {
+    const code = ['zx', 'nx', 'zy', 'ny', 'f', 'no'].map(k => v[k]).join('');
+    $('op').value = L.ALU_OPS.some(([k]) => k === code) ? code : 'custom';
+  }
+  draw(v, out);
+  details(v, out);
+  renderRam8Panel();
+}
+
+async function runHdlVerification() {
+  let v;
+  try { v = read(); } catch (e) { $('error').textContent = e.message; return; }
+
+  const btn = $('btnRunHdl');
+  const badge = $('hdlBadge');
+  const status = $('hdlStatus');
+  btn.disabled = true;
+  status.textContent = 'Executando simulação real em iverilog/vvp...';
+
+  try {
+    const params = new URLSearchParams(circuit.toQuery(v, state));
+    const resp = await fetch(`${circuit.endpoint}?${params.toString()}`);
+    const data = await resp.json();
+    if (!resp.ok) throw new Error(data.detail || `HTTP ${resp.status}`);
+
+    const simMs = resp.headers.get('X-Sim-Time-Ms') || '?';
+    const expected = getOutputs(v);
+    const actual = circuit.fromApi(data.outputs);
+    const match = expected.length === actual.length && expected.every((e, i) => e.value === actual[i].value);
+
+    renderOutputCards(actual);
+    badge.className = `hdl-badge ${match ? 'pass' : 'fail'}`;
+    badge.textContent = match ? `PASS · ${simMs} ms` : `MISMATCH · ${simMs} ms`;
+    const summary = actual.map(o => `${o.name}=${o.value === null ? 'X' : o.value}`).join(', ');
+    status.textContent = match
+      ? `Validado no iverilog/vvp (${summary}) — saída HDL idêntica ao Modelo de Referência JS.`
+      : `Divergência detectada entre RTL (${summary}) e Modelo JS!`;
+  } catch (err) {
+    badge.className = 'hdl-badge fail';
+    badge.textContent = 'ERRO HDL';
+    status.textContent = `Falha na execução FastAPI/vvp: ${err.message}`;
+  } finally {
+    btn.disabled = false;
+  }
+}
+
+async function loadEdaStatus() {
+  try {
+    const resp = await fetch('/api/eda/status');
+    const data = await resp.json();
+    const ok = Object.entries(data.tools).filter(([, v]) => v).map(([k]) => k);
+    const missing = Object.entries(data.tools).filter(([, v]) => !v).map(([k]) => k);
+    $('edaStatus').textContent =
+      `EDA ativo: ${ok.join(', ')} (${data.compiled_circuits} binários .vvp)` +
+      (missing.length ? ` · Próximos no host: ${missing.join(', ')}` : '');
+  } catch {
+    $('edaStatus').textContent = 'Backend FastAPI offline ou indisponível.';
+  }
+}
+
+function evalNext(prevQ, v) {
+  return circuit.id === 'dff'
+    ? L.dff({ clk: 0, q: prevQ }, 1, v.D)
+    : getRamSize(circuit) > 0
+      ? L.ramN({ clk: 0, mem: state.mem || {}, q: prevQ }, 1, v.IN, v.LOAD, v.ADDRESS, getRamSize(circuit))
+      : circuit.id === 'register'
+        ? L.register({ clk: 0, q: prevQ }, 1, v.IN, v.LOAD)
+      : L.bit({ clk: 0, q: prevQ }, 1, v.IN, v.LOAD);
+}
+
+function tickTock() {
+  const v = read();
+  const cycle = state.cycle || 0;
+  if (state.clk === 0) {
+    // TICK (t -> t+): captura no estado interno (pending), sem mudar OUT (q) ainda
+    const next = evalNext(state.q, v);
+    state = {
+      ...state,
+      clk: 1,
+      cycle,
+      pending: next.q, pendingMem: next.mem || state.mem,
+      lastEdge: { clk_prev: 0, clk: 0, q_prev: state.q },
+    };
+  } else {
+    // TOCK (t+ -> t+1): publica o estado interno (pending) na saída OUT (q)
+    const prevQ = state.q;
+    const nextQ = state.pending !== undefined ? state.pending : prevQ;
+    state = {
+      clk: 0,
+      q: nextQ,
+      mem: state.pendingMem || state.mem,
+      cycle: cycle + 1,
+      pending: null,
+      pendingMem: null,
+      lastEdge: { clk_prev: 0, clk: 1, q_prev: prevQ },
+    };
+  }
+}
+
+$('btnRunHdl').addEventListener('click', runHdlVerification);
+$('toggle').addEventListener('click', () => { try { tickTock(); update(); } catch (e) { $('error').textContent = e.message; } });
+$('pulse').addEventListener('click', () => {
+  try {
+    const v = read();
+    const prevQ = state.q;
+    const cycle = state.cycle || 0;
+    const afterRise = evalNext(prevQ, v);
+    state = { clk: 0, q: afterRise.q, mem: afterRise.mem || state.mem, cycle: cycle + 1, pending: null, pendingMem: null, lastEdge: { clk_prev: 0, clk: 1, q_prev: prevQ } };
+    update();
+  } catch (e) { $('error').textContent = e.message; }
+});
+$('restart').addEventListener('click', () => {
+  state = { clk: 0, q: null, cycle: 0, pending: null, mem: {}, pendingMem: null, lastEdge: { clk_prev: 0, clk: 0, q_prev: null } };
+  update();
+});
+
+for (const [code, name] of L.ALU_OPS) $('op').add(new Option(`${name} — ${code}`, code));
+$('op').add(new Option('Controles personalizados', 'custom'));
+$('op').lastElementChild.disabled = true;
+$('op').addEventListener('change', () => {
+  const code = $('op').value;
+  if (code.length !== 6) return;
+  ['zx', 'nx', 'zy', 'ny', 'f', 'no'].forEach((k, i) => $('in-' + k).value = code[i]);
+  update();
+});
+
+for (const group of [1, 2, 3]) {
+  const h = document.createElement('h3');
+  h.textContent = groups[group];
+  $('nav').append(h);
+  for (const c of Circuits.filter(c => c.group === group)) {
+    const b = document.createElement('button');
+    b.textContent = c.name;
+    b.dataset.id = c.id;
+    b.addEventListener('click', () => select(c.id));
+    $('nav').append(b);
+  }
+}
+
+select('full');
+loadEdaStatus();
+
+
+// --- Painel visual da RAM8 (endereços 0..7, igual ao Nand2Tetris) ---
+function toSigned16(n) {
+  if (n === null || n === undefined) return 'X';
+  const u = n & 0xFFFF;
+  return u >= 32768 ? u - 65536 : u;
+}
+
+function renderRam8Panel() {
+  const clockBox = $('clock');
+  if (!clockBox) return;
+  let panel = $('ram8Panel');
+  if (!panel) {
+    panel = document.createElement('div');
+    panel.id = 'ram8Panel';
+    panel.style.cssText = 'margin-top:12px; padding:10px; border:1px solid #2b3a4a; border-radius:8px; background:#0f1722;';
+    clockBox.appendChild(panel);
+  }
+  const ramSize = getRamSize(circuit);
+  if (!ramSize) {
+    panel.style.display = 'none';
+    return;
+  }
+  panel.style.display = 'block';
+  if (!state.mem || typeof state.mem !== 'object') state.mem = {};
+
+  let addr = 0;
+  try { addr = (read().ADDRESS ?? 0) & (ramSize - 1); } catch {}
+  const base = Math.floor(addr / 8) * 8;
+  const indices = Array.from({ length: Math.min(8, ramSize) }, (_, k) => base + k);
+
+  const rows = indices.map(i => {
+    const val = (i in state.mem) ? state.mem[i] : null;
+    const active = i === addr;
+    const bg = active ? 'background:#4b3f11; color:#ffe57f; font-weight:700;' : 'background:#141e2b; color:#cbd5e1;';
+    const disp = val === null || val === undefined ? 'X' : `${toSigned16(val)}${val >= 32768 ? ` (${val})` : ''}`;
+    return `<tr data-addr="${i}" style="${bg} cursor:pointer;">
+      <td style="padding:4px 10px; border-bottom:1px solid #243242;">${i}</td>
+      <td style="padding:4px 10px; border-bottom:1px solid #243242; text-align:right; font-family:monospace;">${disp}</td>
+    </tr>`;
+  }).join('');
+
+  panel.innerHTML = `
+    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:8px;">
+      <strong style="font-size:13px; color:#e2e8f0;">${circuit.name} · Bloco ${base}..${base + indices.length - 1} (clique para ler)</strong>
+      <button id="btnRam8Sample" type="button" style="padding:4px 8px; font-size:12px; cursor:pointer;">Carregar exemplo do vídeo</button>
+    </div>
+    <table style="width:100%; border-collapse:collapse; font-size:13px;">
+      <thead>
+        <tr style="color:#94a3b8; text-align:left;">
+          <th style="padding:4px 10px; border-bottom:1px solid #334155;">Addr</th>
+          <th style="padding:4px 10px; border-bottom:1px solid #334155; text-align:right;">Valor (16-bit)</th>
+        </tr>
+      </thead>
+      <tbody>${rows}</tbody>
+    </table>
   `;
-}
 
-function buildBitLabels(values, yLow, yHigh, xStart, stepW, color) {
-  return values
-    .map((val, i) => {
-      const cx = xStart + i * stepW + stepW / 2;
-      const y = val === 1 ? yHigh + 16 : yLow - 6;
-      const fill = val === 1 ? color : "#64748b";
-      return `<text x="${cx}" y="${y}" fill="${fill}" font-size="11" font-family="monospace" font-weight="700" text-anchor="middle">${val}</text>`;
-    })
-    .join("");
-}
-
-function renderWaveforms() {
-  const circuit = getCircuit();
-  const svg = document.getElementById("wave-svg");
-
-  const xStart = 125;
-  const stepW = 64;
-  const endX = xStart + MAX_SAMPLES * stepW;
-  const rowH = 54;
-  const waveAmp = 26;
-  const topPad = 38;
-
-  const extraClkRow = circuit.hasClock ? 1 : 0;
-  const totalRows = extraClkRow + circuit.inputs.length + circuit.outputs.length;
-  const svgHeight = topPad + totalRows * rowH + 26;
-  svg.setAttribute("viewBox", `0 0 800 ${svgHeight}`);
-
-  let grid = "";
-  history.forEach((row, i) => {
-    const x = xStart + i * stepW;
-    const isCurrent = i === history.length - 1;
-    const colLabel = circuit.hasClock ? `t=${row.step}` : `V${row.step}`;
-    const labelColor = isCurrent ? (circuit.hasClock ? "#fbbf24" : "#38bdf8") : "#94a3b8";
-
-    grid += `<line x1="${x}" y1="16" x2="${x}" y2="${svgHeight - 14}" stroke="#1e293b" stroke-width="1.5" stroke-dasharray="4,4" />`;
-    grid += `<text x="${x + stepW / 2}" y="24" fill="${labelColor}" font-size="12" font-family="monospace" text-anchor="middle">${colLabel}</text>`;
+  panel.querySelectorAll('tr[data-addr]').forEach(tr => {
+    tr.addEventListener('click', () => {
+      const a = Number(tr.dataset.addr);
+      const inp = $('in-ADDRESS');
+      if (inp) { inp.value = String(a); }
+      state.q = state.mem[a];
+      state.lastEdge = { clk_prev: 0, clk: 0, q_prev: state.mem[a] };
+      update();
+    });
   });
 
-  let tracks = "";
-  let rowIndex = 0;
-
-  if (circuit.hasClock) {
-    const yHigh = topPad + rowIndex * rowH + 8;
-    const yLow = yHigh + waveAmp;
-    const clkPath = buildClockPath(history.length, yLow, yHigh, xStart, stepW);
-    tracks += buildTrackGuides(yLow, yHigh, xStart, endX);
-    tracks += `
-      <text x="18" y="${yHigh + waveAmp / 2 + 4}" fill="#f59e0b" font-size="13" font-family="monospace" font-weight="700">CLK</text>
-      <path d="${clkPath}" fill="none" stroke="#f59e0b" stroke-width="2.5" />
-    `;
-    rowIndex += 1;
+  const btnSample = $('btnRam8Sample');
+  if (btnSample) {
+    btnSample.addEventListener('click', () => {
+      // Valores exatos do vídeo: 0:23, 1:-192, 2:5, 3:0, 4:7, 5:8373, 6:0, 7:6252
+      state.mem = [23, (-192) & 0xFFFF, 5, 0, 7, 8373, 0, 6252];
+      const inpLoad = $('in-LOAD');
+      const inpIn = $('in-IN');
+      const inpAddr = $('in-ADDRESS');
+      if (inpIn) inpIn.value = '0';
+      if (inpLoad) inpLoad.value = '0';
+      if (inpAddr) inpAddr.value = '0';
+      state.q = state.mem[0];
+      state.lastEdge = { clk_prev: 0, clk: 0, q_prev: state.mem[0] };
+      update();
+    });
   }
-
-  circuit.inputs.forEach((sig) => {
-    const yHigh = topPad + rowIndex * rowH + 8;
-    const yLow = yHigh + waveAmp;
-    const values = history.map((r) => r.inputs[sig.key]);
-    const path = buildWavePath(values, yLow, yHigh, xStart, stepW);
-    const bitLabels = buildBitLabels(values, yLow, yHigh, xStart, stepW, sig.color);
-
-    tracks += buildTrackGuides(yLow, yHigh, xStart, endX);
-    tracks += `
-      <text x="18" y="${yHigh + waveAmp / 2 + 4}" fill="${sig.color}" font-size="13" font-family="monospace" font-weight="700">${sig.label}</text>
-      <path d="${path}" fill="none" stroke="${sig.color}" stroke-width="3" />
-      ${bitLabels}
-    `;
-    rowIndex += 1;
-  });
-
-  const dividerY = topPad + rowIndex * rowH - 3;
-  tracks += `<line x1="16" y1="${dividerY}" x2="${endX}" y2="${dividerY}" stroke="#334155" stroke-width="1" stroke-dasharray="3,4" />`;
-
-  circuit.outputs.forEach((sig) => {
-    const yHigh = topPad + rowIndex * rowH + 12;
-    const yLow = yHigh + waveAmp;
-    const values = history.map((r) => r.outputs[sig.key]);
-    const path = buildWavePath(values, yLow, yHigh, xStart, stepW);
-    const bitLabels = buildBitLabels(values, yLow, yHigh, xStart, stepW, sig.color);
-
-    tracks += buildTrackGuides(yLow, yHigh, xStart, endX);
-    tracks += `
-      <text x="18" y="${yHigh + waveAmp / 2 + 4}" fill="${sig.color}" font-size="13" font-family="monospace" font-weight="700">${sig.label}</text>
-      <path d="${path}" fill="none" stroke="${sig.color}" stroke-width="3.5" />
-      ${bitLabels}
-    `;
-    rowIndex += 1;
-  });
-
-  svg.innerHTML = grid + tracks;
 }
-
-function render() {
-  renderTabs();
-  renderControls();
-  renderWaveforms();
-}
-
-
-CIRCUITS.mux = {
-  label: "MUX",
-  name: "Multiplexador 2:1",
-  expr: "y = sel ? b : a",
-  rtlPath: "rtl/routing/mux.v",
-  endpoint: "/api/routing/mux",
-  type: "combinational",
-  hasClock: false,
-  inputs: [
-    { key: "a", label: "in: a", color: "#f8fafc" },
-    { key: "b", label: "in: b", color: "#38bdf8" },
-    { key: "sel", label: "in: sel", color: "#c084fc" },
-  ],
-  outputs: [{ key: "y", label: "out: y", color: "#22c55e" }],
-};
-
-CIRCUITS.dmux = {
-  label: "DMUX",
-  name: "Demultiplexador 1:2",
-  expr: "a = ~sel & in, b = sel & in",
-  rtlPath: "rtl/routing/dmux.v",
-  endpoint: "/api/routing/dmux",
-  type: "combinational",
-  hasClock: false,
-  inputs: [
-    { key: "in", label: "in: in", color: "#f8fafc" },
-    { key: "sel", label: "in: sel", color: "#c084fc" },
-  ],
-  outputs: [
-    { key: "a", label: "out: a", color: "#22c55e" },
-    { key: "b", label: "out: b", color: "#a3e635" },
-  ],
-};
-
-renderTabs();
-resetSim();
