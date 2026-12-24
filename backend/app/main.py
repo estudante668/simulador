@@ -3,6 +3,7 @@ import time
 from fastapi import FastAPI, Request
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
+from backend.app.routes import assembler
 from backend.app.routes import arithmetic, eda, gates, routing, sequential
 
 ROOT_DIR = Path(__file__).resolve().parents[2]
@@ -30,6 +31,7 @@ app.include_router(routing.router)
 app.include_router(arithmetic.router)
 app.include_router(sequential.router)
 app.include_router(eda.router)
+app.include_router(assembler.router)
 
 app.mount("/css", StaticFiles(directory=FRONTEND_DIR / "css"), name="css")
 app.mount("/js", StaticFiles(directory=FRONTEND_DIR / "js"), name="js")
